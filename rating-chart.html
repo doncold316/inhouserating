@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>In-House Ratings</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;600&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#04111f;--surface:#071e35;--border:rgba(34,211,238,0.18);--accent:#22d3ee;--text:#e2f0f8;--muted:rgba(180,220,240,0.45)}
+html,body{height:100%}
+body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px;min-height:100%}
+body::before{content:'';position:fixed;border-radius:50%;filter:blur(120px);pointer-events:none;z-index:0;width:500px;height:500px;background:radial-gradient(circle,rgba(34,211,238,0.07),transparent 65%);top:-100px;right:-120px}
+.card{position:relative;z-index:1;width:100%;max-width:960px;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:36px 36px 28px;box-shadow:0 32px 80px rgba(0,0,0,0.55),inset 0 1px 0 rgba(255,255,255,0.04)}
+.eyebrow{font-family:'Bebas Neue',sans-serif;font-size:11px;letter-spacing:4px;color:var(--accent);text-transform:uppercase;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.eyebrow::before{content:'';display:inline-block;width:24px;height:2px;background:var(--accent);border-radius:2px}
+h1{font-family:'Bebas Neue',sans-serif;font-size:clamp(30px,5.5vw,52px);letter-spacing:2px;line-height:1;color:#fff}
+h1 span{color:var(--accent)}
+.subtitle{margin-top:6px;font-size:13px;color:var(--muted);font-weight:300}
+.header{margin-bottom:26px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+.btn{padding:6px 16px;border-radius:50px;border:1px solid rgba(34,211,238,0.25);background:transparent;color:var(--muted);font-family:'DM Sans',sans-serif;font-size:12.5px;cursor:pointer;transition:all 0.18s ease}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.active{background:var(--accent);border-color:var(--accent);color:#04111f;font-weight:600}
+.sep{flex:1}
+#status{text-align:center;padding:52px 0;color:var(--muted);font-size:14px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.spinner{width:28px;height:28px;border:2px solid rgba(34,211,238,0.15);border-top-color:var(--accent);border-radius:50%;animation:spin 0.75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.chart-wrap{position:relative;width:100%;height:clamp(280px,42vw,420px)}
+.footer{margin-top:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+.badge{font-size:11px;color:rgba(34,211,238,0.5);border:1px solid rgba(34,211,238,0.15);border-radius:20px;padding:3px 10px}
+.source-link{font-size:11px;color:var(--muted);text-decoration:none}
+.source-link:hover{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="header">
+    <div class="eyebrow">Southern California Pickleball Network</div>
+    <h1>In-House <span>Ratings</span></h1>
+    <p class="subtitle" id="subtitle">Fetching live data…</p>
+  </div>
+  <div class="controls" id="controls" style="display:none">
+    <button class="btn active" data-type="bar">Bar</button>
+    <button class="btn" data-type="line">Line</button>
+    <button class="btn" data-type="hbar">Horizontal</button>
+    <div class="sep"></div>
+    <button class="btn" id="sortBtn">Sort ↓</button>
+  </div>
+  <div id="status"><div class="spinner"></div><span>Loading spreadsheet data…</span></div>
+  <div class="chart-wrap" id="chartWrap" style="display:none"><canvas id="myChart"></canvas></div>
+  <div class="footer" id="footer" style="display:none">
+    <span class="badge" id="dataBadge">Live data</span>
+    <a class="source-link" href="https://docs.google.com/spreadsheets/d/e/2PACX-1vRU3pMGtR9iZhsykzW2qNzf5y_6tbspCaOVP-pqvP_Kveaoz5vZ9nYOspgyHvptIVO5jhxwOuVOPAnI/pubhtml" target="_blank">View source sheet ↗</a>
+  </div>
+</div>
+<iframe id="sheetFrame"
+  src="https://docs.google.com/spreadsheets/d/e/2PACX-1vRU3pMGtR9iZhsykzW2qNzf5y_6tbspCaOVP-pqvP_Kveaoz5vZ9nYOspgyHvptIVO5jhxwOuVOPAnI/pubhtml?widget=true&headers=false"
+  style="display:none" sandbox="allow-same-origin allow-scripts">
+</iframe>
+<script>
+const COLORS=[
+  {bg:'rgba(34,211,238,0.72)',border:'#22d3ee'},
+  {bg:'rgba(245,158,11,0.72)',border:'#f59e0b'},
+  {bg:'rgba(52,211,153,0.72)',border:'#34d399'},
+  {bg:'rgba(248,113,113,0.72)',border:'#f87171'},
+  {bg:'rgba(167,139,250,0.72)',border:'#a78bfa'},
+  {bg:'rgba(251,146,60,0.72)',border:'#fb923c'},
+];
+let chart=null,allLabels=[],allDatasets=[],curType='bar',sorted=false;
+const $=id=>document.getElementById(id);
+
+function parseSheet(doc){
+  for(const table of doc.querySelectorAll('table')){
+    const rows=[...table.querySelectorAll('tr')]
+      .map(tr=>[...tr.querySelectorAll('td,th')].map(c=>c.textContent.trim()))
+      .filter(r=>r.some(c=>c));
+    if(rows.length<2)continue;
+    const hi=rows.findIndex(r=>r.filter(Boolean).length>1);
+    if(hi===-1)continue;
+    const headers=rows[hi];
+    const data=rows.slice(hi+1).filter(r=>r[0]);
+    const numCols=[];
+    for(let c=1;c<headers.length;c++){
+      if(data.some(r=>r[c]&&!isNaN(parseFloat(r[c]))))numCols.push(c);
+    }
+    if(!numCols.length)continue;
+    const labels=data.map(r=>r[0]);
+    const datasets=numCols.map((col,i)=>{
+      const clr=COLORS[i%COLORS.length];
+      return{
+        label:headers[col]||`Series ${i+1}`,
+        data:data.map(r=>{const v=parseFloat(r[col]);return isNaN(v)?null:v;}),
+        backgroundColor:clr.bg,borderColor:clr.border,
+        borderWidth:2,borderRadius:6,
+        pointBackgroundColor:clr.border,pointRadius:5,pointHoverRadius:7,
+        tension:0.38,fill:false
+      };
+    });
+    return{labels,datasets,rowCount:labels.length,colCount:numCols.length};
+  }
+  return null;
+}
+
+function renderChart(type,labels,datasets){
+  const ctx=$('myChart').getContext('2d');
+  if(chart)chart.destroy();
+  const isH=type==='hbar';
+  chart=new Chart(ctx,{
+    type:isH?'bar':type,
+    data:{labels,datasets},
+    options:{
+      indexAxis:isH?'y':'x',
+      responsive:true,maintainAspectRatio:false,
+      animation:{duration:400,easing:'easeOutQuart'},
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{display:datasets.length>1,position:'top',labels:{color:'rgba(220,240,255,0.75)',font:{family:'DM Sans',size:12},boxWidth:14,padding:16}},
+        tooltip:{backgroundColor:'#071e35',borderColor:'rgba(34,211,238,0.25)',borderWidth:1,titleColor:'#22d3ee',bodyColor:'#e2f0f8',padding:12,cornerRadius:10}
+      },
+      scales:{
+        x:{grid:{color:'rgba(34,211,238,0.05)'},ticks:{color:'rgba(180,220,240,0.55)',font:{family:'DM Sans',size:11},maxRotation:isH?0:45},border:{display:false}},
+        y:{grid:{color:'rgba(34,211,238,0.05)'},ticks:{color:'rgba(180,220,240,0.55)',font:{family:'DM Sans',size:11}},border:{display:false}}
+      }
+    }
+  });
+}
+
+function showChart(){
+  let labels=allLabels,datasets=allDatasets;
+  if(sorted&&datasets.length){
+    const prim=datasets[0].data;
+    const order=labels.map((_,i)=>i).sort((a,b)=>(prim[b]??-Infinity)-(prim[a]??-Infinity));
+    labels=order.map(i=>labels[i]);
+    datasets=datasets.map(ds=>({...ds,data:order.map(i=>ds.data[i])}));
+  }
+  renderChart(curType,labels,datasets);
+}
+
+document.querySelectorAll('.btn[data-type]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.btn[data-type]').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    curType=btn.dataset.type;
+    showChart();
+  });
+});
+
+$('sortBtn').addEventListener('click',function(){
+  sorted=!sorted;
+  this.textContent=sorted?'Sorted ✓':'Sort ↓';
+  this.classList.toggle('active',sorted);
+  showChart();
+});
+
+$('sheetFrame').addEventListener('load',()=>{
+  try{
+    const doc=$('sheetFrame').contentDocument||$('sheetFrame').contentWindow.document;
+    const result=parseSheet(doc);
+    if(!result){
+      $('status').innerHTML='<strong style="color:#f87171">No chart data found</strong><span style="font-size:12px">Ensure the sheet has a header row and numeric columns.</span>';
+      return;
+    }
+    allLabels=result.labels;allDatasets=result.datasets;
+    $('subtitle').textContent=`${result.rowCount} players · ${result.colCount} rating series`;
+    $('dataBadge').textContent=`Live · ${new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}`;
+    $('status').style.display='none';
+    $('chartWrap').style.display='block';
+    $('controls').style.display='flex';
+    $('footer').style.display='flex';
+    showChart();
+  }catch(e){
+    $('status').innerHTML=`<strong style="color:#f87171">Cross-origin blocked</strong><span style="font-size:12px">Host this file on GitHub Pages or Netlify to enable iframe reading.<br>${e.message}</span>`;
+  }
+});
+
+setTimeout(()=>{
+  if($('chartWrap').style.display==='none'){
+    $('status').innerHTML='<strong style="color:#f87171">Timed out loading data</strong><span style="font-size:12px">Check the sheet is published publicly and try refreshing.</span>';
+  }
+},12000);
+</script>
+</body>
+</html>
