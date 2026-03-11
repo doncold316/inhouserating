@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Player Rankings</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface2: #1a1a1a;
+  --surface3: #222222;
+  --border: #2a2a2a;
+  --border2: #333333;
+  --accent: #ffffff;
+  --accent2: #aaaaaa;
+  --muted: #555555;
+  --gold: #c9a84c;
+  --silver: #8a8a8a;
+  --bronze: #7a5c3a;
+
+  /* layout */
+  --wrapper-pad: 16px;
+  --row-min-h: 56px;
+}
+
+html {
+  background: var(--bg);
+  /* prevent rubber-band bounce showing white */
+  background-attachment: fixed;
+}
+
+body {
+  background: var(--bg);
+  color: var(--accent);
+  font-family: 'Comfortaa', sans-serif;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  /* safe area insets for notched phones */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    radial-gradient(circle at 20% 20%, #1f1f1f 0%, transparent 50%),
+    radial-gradient(circle at 80% 80%, #161616 0%, transparent 50%);
+  pointer-events: none; z-index: 0;
+}
+
+/* ── WRAPPER ── */
+.wrapper {
+  position: relative; z-index: 1;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px var(--wrapper-pad) calc(48px + env(safe-area-inset-bottom));
+}
+
+/* ── SEARCH ── */
+.header {
+  margin-bottom: 20px;
+}
+
+.search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  padding: 14px 18px;
+  width: 100%;
+  transition: border-color 0.2s;
+  /* large enough touch target */
+  min-height: 52px;
+}
+.search-wrap:focus-within { border-color: #555; }
+.search-wrap svg { flex-shrink: 0; color: var(--muted); width: 19px; height: 19px; }
+.search-wrap input {
+  background: none; border: none; outline: none;
+  color: #fff;
+  font-size: 16px; /* 16px prevents iOS zoom on focus */
+  font-family: 'Comfortaa', sans-serif;
+  width: 100%;
+  /* remove iOS inner shadow */
+  -webkit-appearance: none;
+}
+.search-wrap input::placeholder { color: var(--muted); }
+
+/* ── TABLE ── */
+.table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.table-header {
+  display: grid;
+  grid-template-columns: 48px 1fr 80px 28px;
+  padding: 9px 14px;
+  background: var(--surface3);
+  border-bottom: 1px solid var(--border);
+  font-size: 9px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-family: 'Comfortaa', sans-serif;
+}
+
+.player-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 80px 28px;
+  align-items: center;
+  padding: 0 14px;
+  min-height: var(--row-min-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  /* use pointer on desktop, finger on touch */
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s;
+  position: relative;
+  overflow: hidden;
+  /* ensure full-width tap area */
+  touch-action: manipulation;
+}
+.player-row:last-of-type { border-bottom: none; }
+.player-row:active,
+.player-row:hover { background: var(--surface2); }
+.player-row.active { background: var(--surface3); }
+
+.player-row::before {
+  content: '';
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: transparent;
+  transition: background 0.2s;
+}
+.player-row.active::before { background: #fff; }
+
+.rank-cell {
+  padding: 14px 0;
+  font-family: 'Comfortaa', sans-serif;
+  font-size: 20px;
+  letter-spacing: 1px;
+  color: var(--muted);
+  line-height: 1;
+}
+.rank-cell.rank-1 { color: var(--gold); }
+.rank-cell.rank-2 { color: var(--silver); }
+.rank-cell.rank-3 { color: var(--bronze); }
+
+.name-cell {
+  padding: 14px 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #fff;
+  letter-spacing: 0.2px;
+  /* prevent very long names from blowing layout */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name-cell .crown { font-size: 13px; margin-right: 4px; }
+
+.rating-cell {
+  padding: 14px 0;
+  font-family: 'Comfortaa', sans-serif;
+  font-size: 20px;
+  color: var(--accent2);
+}
+
+.rating-bar-wrap {
+  margin-top: 5px;
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.rating-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #444, #888);
+  border-radius: 2px;
+  transition: width 0.6s ease;
+}
+
+.chevron-cell {
+  padding: 14px 0;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  transition: transform 0.2s, color 0.2s;
+}
+.player-row.active .chevron-cell {
+  transform: rotate(90deg);
+  color: #fff;
+}
+
+/* ── EXPAND PANEL ── */
+.expand-panel {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  background: #0d0d0d;
+  border-bottom: 1px solid var(--border);
+}
+.expand-panel.open { max-height: 800px; }
+
+.expand-inner {
+  padding: 16px 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ── STAT CARDS — always 2-col on mobile, up to 4-col on wide ── */
+.stats-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 500px) {
+  .stats-row { grid-template-columns: repeat(4, 1fr); }
+}
+
+.stat-card {
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 12px 14px;
+  position: relative;
+  overflow: hidden;
+}
+.stat-card::after {
+  content: '';
+  position: absolute; bottom: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #333, transparent);
+}
+.stat-card .label {
+  font-size: 8px;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-family: 'Comfortaa', sans-serif;
+  margin-bottom: 6px;
+}
+.stat-card .value {
+  font-family: 'Comfortaa', sans-serif;
+  font-size: 24px;
+  letter-spacing: 1px;
+  color: #fff;
+  line-height: 1;
+}
+.stat-card .sub {
+  font-size: 9px;
+  color: var(--muted);
+  margin-top: 3px;
+  font-family: 'Comfortaa', sans-serif;
+}
+
+/* ── CHART ── */
+.chart-section {
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 14px 14px 16px;
+}
+.chart-section-label {
+  font-size: 8px;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-family: 'Comfortaa', sans-serif;
+  margin-bottom: 12px;
+}
+.chart-wrap {
+  position: relative;
+  width: 100%;
+  /* shorter on mobile so it doesn't dominate the screen */
+  height: 180px;
+}
+
+@media (min-width: 480px) {
+  .chart-wrap { height: 220px; }
+}
+
+/* ── STATUS / LOADING ── */
+.status-msg {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--muted);
+  font-family: 'Comfortaa', sans-serif;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.spinner {
+  display: inline-block;
+  width: 20px; height: 20px;
+  border: 2px solid var(--border2);
+  border-top-color: #666;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.no-results {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--muted);
+  font-size: 13px;
+  font-family: 'Comfortaa', sans-serif;
+}
+
+/* ── CONSISTENCY COLOURS ── */
+.con-g1{color:#00ff6a}.con-g2{color:#22c55e}.con-g3{color:#4ade80}
+.con-g4{color:#86efac}.con-g5{color:#bbf7d0}
+.con-r1{color:#fca5a5}.con-r2{color:#f87171}.con-r3{color:#ef4444}
+.con-r4{color:#dc2626}.con-r5{color:#b91c1c}
+
+/* card tints — strong backgrounds + glowing borders */
+.con-card-g1{background:rgba(0,255,106,.22);border-color:rgba(0,255,106,.70);box-shadow:0 0 12px rgba(0,255,106,.18) inset}
+.con-card-g2{background:rgba(34,197,94,.18);border-color:rgba(34,197,94,.60);box-shadow:0 0 12px rgba(34,197,94,.15) inset}
+.con-card-g3{background:rgba(74,222,128,.14);border-color:rgba(74,222,128,.50);box-shadow:0 0 10px rgba(74,222,128,.12) inset}
+.con-card-g4{background:rgba(134,239,172,.10);border-color:rgba(134,239,172,.40);box-shadow:0 0 8px rgba(134,239,172,.09) inset}
+.con-card-g5{background:rgba(187,247,208,.07);border-color:rgba(187,247,208,.30);box-shadow:0 0 6px rgba(187,247,208,.07) inset}
+.con-card-r1{background:rgba(252,165,165,.07);border-color:rgba(252,165,165,.30);box-shadow:0 0 6px rgba(252,165,165,.07) inset}
+.con-card-r2{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.42);box-shadow:0 0 8px rgba(248,113,113,.10) inset}
+.con-card-r3{background:rgba(239,68,68,.18);border-color:rgba(239,68,68,.55);box-shadow:0 0 10px rgba(239,68,68,.14) inset}
+.con-card-r4{background:rgba(220,38,38,.24);border-color:rgba(220,38,38,.68);box-shadow:0 0 12px rgba(220,38,38,.18) inset}
+
+/* sub label inherits the value colour for full-card feel */
+.con-card-g1 .sub{color:#00ff6a}.con-card-g2 .sub{color:#22c55e}.con-card-g3 .sub{color:#4ade80}
+.con-card-g4 .sub{color:#86efac}.con-card-g5 .sub{color:#bbf7d0}
+.con-card-r1 .sub{color:#fca5a5}.con-card-r2 .sub{color:#f87171}.con-card-r3 .sub{color:#ef4444}
+.con-card-r4 .sub{color:#dc2626}.con-card-r5 .sub{color:#b91c1c}
+.con-card-r5{background:rgba(185,28,28,.30);border-color:rgba(185,28,28,.75);box-shadow:0 0 14px rgba(185,28,28,.22) inset}
+
+/* ── SCROLLBAR (desktop only) ── */
+@media (pointer: fine) {
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+}
+
+/* ── DESKTOP ENHANCEMENTS ── */
+@media (min-width: 640px) {
+  :root { --wrapper-pad: 24px; --row-min-h: 60px; }
+  .wrapper { padding-top: 40px; }
+  .table-header,
+  .player-row { grid-template-columns: 60px 1fr 110px 30px; padding: 0 20px; }
+  .table-header { padding: 10px 20px; }
+  .name-cell { font-size: 15px; }
+  .rank-cell { font-size: 22px; }
+  .rating-cell { font-size: 22px; }
+  .stat-card .value { font-size: 28px; }
+  .expand-inner { padding: 18px 20px 24px; gap: 16px; }
+}
+</style>
+</head>
+<body>
+<div class="wrapper">
+  <div class="header">
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      <input
+        type="search"
+        id="searchInput"
+        placeholder="Search player…"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        inputmode="search"
+      >
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <div class="table-header">
+      <span>Rank</span><span>Name</span><span>Rating</span><span></span>
+    </div>
+    <div id="playerList">
+      <div class="status-msg">
+        <div class="spinner"></div><br>Fetching leaderboard data…
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── CONFIG ───────────────────────────────────────────────────────────────────
+const BASE_ID         = '2PACX-1vRU3pMGtR9iZhsykzW2qNzf5y_6tbspCaOVP-pqvP_Kveaoz5vZ9nYOspgyHvptIVO5jhxwOuVOPAnI';
+const DENORM_GID      = '1522097341';
+const LEADERBOARD_URL = `https://docs.google.com/spreadsheets/d/e/${BASE_ID}/pub?gid=0&single=true&output=csv`;
+const DENORM_URL      = `https://docs.google.com/spreadsheets/d/e/${BASE_ID}/pub?output=csv&gid=${DENORM_GID}`;
+
+const PROXIES = [
+  u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+  u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  u => `https://proxy.cors.sh/${u}`,
+];
+
+let allPlayers = [];
+let denormData  = null;
+let chartInsts  = {};
+
+// ── NAME HELPERS ─────────────────────────────────────────────────────────────
+function stripEmoji(str) {
+  return str.replace(/^[\p{Emoji}\s]+/u, '').trim();
+}
+function normName(str) {
+  return stripEmoji(str).toLowerCase().replace(/\s+/g, ' ');
+}
+
+// ── CSV PARSERS ──────────────────────────────────────────────────────────────
+function parseLbCSV(text) {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g,'').toLowerCase());
+  return lines.slice(1).map(line => {
+    const cols = []; let cur = '', inQ = false;
+    for (const c of line) {
+      if (c==='"') { inQ=!inQ; }
+      else if (c===','&&!inQ) { cols.push(cur.trim()); cur=''; }
+      else cur += c;
+    }
+    cols.push(cur.trim());
+    const obj = {};
+    headers.forEach((h,i) => { obj[h] = (cols[i]||'').replace(/^"|"$/g,'').trim(); });
+    return obj;
+  }).filter(p => Object.values(p).some(v => v));
+}
+
+function splitRow(line) {
+  const out = []; let cur = '', inQ = false;
+  for (const c of line) {
+    if (c==='"') { inQ=!inQ; continue; }
+    if (c===','&&!inQ) { out.push(cur.trim()); cur=''; continue; }
+    cur += c;
+  }
+  out.push(cur.trim()); return out;
+}
+
+function parseDenormCSV(text) {
+  const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) return null;
+  const headers = splitRow(lines[0]);
+  const metricCols = [];
+  for (let c = 1; c < headers.length; c++) {
+    if (lines.slice(1).some(l => !isNaN(parseFloat(splitRow(l)[c])))) metricCols.push(c);
+  }
+  if (!metricCols.length) return null;
+  const metrics = metricCols.map(c => headers[c]);
+  const rows = lines.slice(1).map(l => {
+    const cols = splitRow(l);
+    return {
+      name: cols[0] || '',
+      values: metricCols.map(c => { const v = parseFloat(cols[c]); return isNaN(v) ? 0 : v; })
+    };
+  }).filter(r => r.name.trim());
+  return rows.length ? { metrics, rows } : null;
+}
+
+// ── FETCH ────────────────────────────────────────────────────────────────────
+async function fetchWithFallback(rawUrl) {
+  for (const proxy of PROXIES) {
+    try {
+      const res = await fetch(proxy(rawUrl), { mode: 'cors' });
+      if (!res.ok) continue;
+      const txt = await res.text();
+      if (txt && txt.includes(',') && !txt.trimStart().startsWith('<')) return txt;
+    } catch(e) {}
+  }
+  return null;
+}
+
+// ── NORMALIZE ────────────────────────────────────────────────────────────────
+function findCol(obj, ...variants) {
+  const keys = Object.keys(obj);
+  for (const v of variants) {
+    const found = keys.find(k => k.toLowerCase().includes(v.toLowerCase()));
+    if (found !== undefined) return obj[found] || '—';
+  }
+  return '—';
+}
+
+function normalize(players) {
+  return players.map(p => ({
+    rank:         findCol(p, 'rank'),
+    name:         findCol(p, 'name'),
+    rating:       findCol(p, 'rating'),
+    wl:           findCol(p, 'w-l','wl','win','record','w/l'),
+    avgPointDiff: findCol(p, 'avg point','point diff','diff','pd'),
+    avgOppRating: findCol(p, 'opp rating','opp','opponent'),
+    consistency:  findCol(p, 'consist'),
+  }));
+}
+
+// ── CHART ────────────────────────────────────────────────────────────────────
+function getBarColors(values) {
+  return values.map((v, i) => {
+    if (i === 0) return v < 3.5 ? 'red' : 'green';
+    if (v < values[i-1]) return 'red';
+    if (v > values[i-1]) return 'green';
+    return 'grey';
+  });
+}
+
+function drawChart(canvasId, playerName) {
+  if (!denormData) return;
+  const cleanTarget = normName(playerName);
+  const row = denormData.rows.find(r => normName(r.name) === cleanTarget);
+  if (!row) return;
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+  if (chartInsts[canvasId]) { chartInsts[canvasId].destroy(); delete chartInsts[canvasId]; }
+
+  const cc     = getBarColors(row.values);
+  const solid  = c => c==='red' ? '#e05555' : c==='green' ? '#55b87a' : '#888888';
+  const fill   = c => c==='red' ? '#e0555544' : c==='green' ? '#55b87a44' : '#88888844';
+  const isMobile = window.innerWidth < 480;
+
+  chartInsts[canvasId] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: denormData.metrics,
+      datasets: [{
+        label: row.name,
+        data: row.values,
+        backgroundColor: cc.map(fill),
+        borderColor: cc.map(solid),
+        borderWidth: 1.5,
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 400, easing: 'easeOutQuart' },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1a1a1a',
+          borderColor: 'rgba(255,255,255,0.1)',
+          borderWidth: 1,
+          titleColor: '#e0e0e0',
+          bodyColor: '#aaa',
+          padding: 10,
+          cornerRadius: 8,
+          callbacks: {
+            title: items => denormData.metrics[items[0].dataIndex],
+            label: item  => ` ${item.raw}`
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          border: { display: false },
+          ticks: {
+            color: '#666',
+            font: { family: 'Comfortaa', size: isMobile ? 9 : 10 },
+            maxRotation: isMobile ? 55 : 40,
+            minRotation: isMobile ? 35 : 0,
+          }
+        },
+        y: {
+          min: 2.5,
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          border: { display: false },
+          ticks: {
+            color: '#666',
+            font: { family: 'Comfortaa', size: isMobile ? 9 : 10 },
+            maxTicksLimit: 5,
+          }
+        }
+      }
+    }
+  });
+}
+
+// ── RENDER ───────────────────────────────────────────────────────────────────
+function renderList(players) {
+  const list = document.getElementById('playerList');
+  if (!players.length) {
+    list.innerHTML = '<div class="no-results">No players found</div>';
+    return;
+  }
+  const maxR = Math.max(...allPlayers.map(p => parseFloat(p.rating) || 0));
+  list.innerHTML = '';
+
+  players.forEach((p, i) => {
+    const origIndex = allPlayers.indexOf(p);
+    const canvasId  = `chart-${origIndex}`;
+    const rankNum   = parseInt(p.rank);
+    const rankClass = rankNum===1 ? 'rank-1' : rankNum===2 ? 'rank-2' : rankNum===3 ? 'rank-3' : '';
+    const barPct    = maxR ? Math.round(((parseFloat(p.rating)||0) / maxR) * 100) : 0;
+    const isFirst   = rankNum === 1;
+
+    const cleanName   = stripEmoji(p.name);
+    const displayName = isFirst
+      ? `<span class="crown">👑</span>${cleanName}`
+      : cleanName;
+
+    // Determine if player has a losing record by parsing W-L (handles "8-5", "8–5", "8 - 5")
+    const wlMatch = p.wl.replace(/[–—]/g, '-').match(/(\d+)\s*-\s*(\d+)/);
+    const hasLosingRecord = wlMatch
+      ? parseInt(wlMatch[1]) < parseInt(wlMatch[2])
+      : false;
+
+    // Consistency label always shown; colour only for non-losing-record players
+    const cVal = parseFloat(p.consistency);
+    let cc, cl;
+    if      (isNaN(cVal)) { cc=''; cl='—'; }
+    else if (cVal < 1)    { cc='con-g1'; cl='elite'; }
+    else if (cVal < 2)    { cc='con-g2'; cl='excellent'; }
+    else if (cVal < 3)    { cc='con-g3'; cl='very good'; }
+    else if (cVal < 4)    { cc='con-g4'; cl='good'; }
+    else if (cVal < 5)    { cc='con-g5'; cl='above avg'; }
+    else if (cVal < 6)    { cc='con-r1'; cl='below avg'; }
+    else if (cVal < 7)    { cc='con-r2'; cl='poor'; }
+    else if (cVal < 8)    { cc='con-r3'; cl='very poor'; }
+    else if (cVal < 9)    { cc='con-r4'; cl='bad'; }
+    else                  { cc='con-r5'; cl='inconsistent'; }
+
+    if (hasLosingRecord) cc = ''; // strip colour for losing-record players
+
+    const ccard = cc ? cc.replace('con-', 'con-card-') : '';
+
+    const hasChart = denormData &&
+      denormData.rows.some(r => normName(r.name) === normName(p.name));
+
+    const row = document.createElement('div');
+    row.className = 'player-row';
+    row.setAttribute('role', 'button');
+    row.setAttribute('tabindex', '0');
+    row.innerHTML = `
+      <div class="rank-cell ${rankClass}">${p.rank}</div>
+      <div class="name-cell">${displayName}</div>
+      <div class="rating-cell">
+        ${p.rating}
+        <div class="rating-bar-wrap">
+          <div class="rating-bar-fill" style="width:0%" data-pct="${barPct}"></div>
+        </div>
+      </div>
+      <div class="chevron-cell">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="m9 18 6-6-6-6"/>
+        </svg>
+      </div>
+    `;
+
+    const panel = document.createElement('div');
+    panel.className = 'expand-panel';
+    panel.innerHTML = `
+      <div class="expand-inner">
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="label">W — L Record</div>
+            <div class="value">${p.wl}</div>
+          </div>
+          <div class="stat-card">
+            <div class="label">Avg Pt Diff</div>
+            <div class="value">${p.avgPointDiff}</div>
+            <div class="sub">per game</div>
+          </div>
+          <div class="stat-card">
+            <div class="label">Avg Opp Rtg</div>
+            <div class="value">${p.avgOppRating}</div>
+            <div class="sub">schedule</div>
+          </div>
+          <div class="stat-card ${ccard}">
+            <div class="label">Consistency</div>
+            <div class="value ${cc}">${p.consistency}</div>
+            <div class="sub">${cl}</div>
+          </div>
+        </div>
+        ${hasChart ? `
+        <div class="chart-section">
+          <div class="chart-section-label">Rating History</div>
+          <div class="chart-wrap"><canvas id="${canvasId}"></canvas></div>
+        </div>` : ''}
+      </div>
+    `;
+
+    let drawn = false;
+
+    const toggle = () => {
+      const wasActive = row.classList.contains('active');
+      // close all
+      document.querySelectorAll('.player-row.active').forEach(r => r.classList.remove('active'));
+      document.querySelectorAll('.expand-panel.open').forEach(ep => ep.classList.remove('open'));
+      if (!wasActive) {
+        row.classList.add('active');
+        panel.classList.add('open');
+        // scroll the row into view on mobile so the panel is visible
+        setTimeout(() => {
+          row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 50);
+        if (hasChart && !drawn) {
+          setTimeout(() => { drawChart(canvasId, p.name); drawn = true; }, 100);
+        }
+      }
+    };
+
+    row.addEventListener('click', toggle);
+    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+
+    list.appendChild(row);
+    list.appendChild(panel);
+
+    // stagger the rating bars
+    setTimeout(() => {
+      const bar = row.querySelector('.rating-bar-fill');
+      if (bar) bar.style.width = bar.dataset.pct + '%';
+    }, 50 + i * 25);
+  });
+}
+
+// ── INIT ─────────────────────────────────────────────────────────────────────
+async function init() {
+  const [lb, dn] = await Promise.allSettled([
+    fetchWithFallback(LEADERBOARD_URL),
+    fetchWithFallback(DENORM_URL),
+  ]);
+
+  if (lb.status === 'rejected' || !lb.value) {
+    document.getElementById('playerList').innerHTML =
+      `<div class="status-msg">⚠ Could not load data.<br>
+       <small style="color:#444;font-size:11px;">Try opening directly in Chrome or Safari.</small></div>`;
+    return;
+  }
+
+  allPlayers = normalize(parseLbCSV(lb.value));
+  if (dn.status === 'fulfilled' && dn.value) denormData = parseDenormCSV(dn.value);
+
+  renderList(allPlayers);
+}
+
+document.getElementById('searchInput').addEventListener('input', e => {
+  const q = e.target.value.toLowerCase().trim();
+  renderList(q ? allPlayers.filter(p => normName(p.name).includes(q)) : allPlayers);
+});
+
+init();
+</script>
+</body>
+</html>
